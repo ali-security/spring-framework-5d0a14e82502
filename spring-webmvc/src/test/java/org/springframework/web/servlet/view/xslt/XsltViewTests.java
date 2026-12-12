@@ -34,6 +34,7 @@ import org.dom4j.io.SAXReader;
 
 import org.junit.Test;
 
+import org.springframework.context.ApplicationContextException;
 import org.springframework.context.support.StaticApplicationContext;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
@@ -150,6 +151,55 @@ public class XsltViewTests {
 		assertHtmlOutput(this.response.getContentAsString());
 		assertTrue(this.response.getContentAsString().contains("Product List"));
 
+	}
+
+	@Test
+	public void invalidStylesheetLocation() {
+		assertInvalidStylesheetLocation("file:products.xsl");
+		assertInvalidStylesheetLocation("/file:products.xsl");
+	}
+
+	@Test
+	public void invalidStylesheetLocationAsUrl() throws Exception {
+		// Resolvable locations: these would load successfully without the check
+		assertInvalidStylesheetLocation(new ClassPathResource("products.xsl", getClass()).getURL().toExternalForm());
+		assertInvalidStylesheetLocation("classpath:org/springframework/web/servlet/view/xslt/products.xsl");
+		assertInvalidStylesheetLocation("/classpath:org/springframework/web/servlet/view/xslt/products.xsl");
+		// Remote and prefixed URL forms
+		assertInvalidStylesheetLocation("http://localhost:1/evil.xsl");
+		assertInvalidStylesheetLocation("//http://localhost:1/evil.xsl");
+		assertInvalidStylesheetLocation("url:http://localhost:1/evil.xsl");
+		// Leading control characters, white space and backslashes
+		assertInvalidStylesheetLocation(" file:products.xsl");
+		assertInvalidStylesheetLocation("\t/file:products.xsl");
+		assertInvalidStylesheetLocation("\\file:products.xsl");
+		// Encoded URL forms
+		assertInvalidStylesheetLocation("file%3Aproducts.xsl");
+		assertInvalidStylesheetLocation("file%253Aproducts.xsl");
+	}
+
+	@Test
+	public void invalidStylesheetLocationWithTraversal() {
+		// Resolvable location: would load successfully without the check
+		assertInvalidStylesheetLocation("/org/springframework/web/servlet/view/xslt/../xslt/products.xsl");
+		assertInvalidStylesheetLocation("/org/springframework/web/servlet/view/xslt/..\\xslt/products.xsl");
+		assertInvalidStylesheetLocation("/org/springframework/web/servlet/view/xslt/%2e%2e/xslt/products.xsl");
+		assertInvalidStylesheetLocation("/org/springframework/web/servlet/view/xslt/%252e%252e/xslt/products.xsl");
+		assertInvalidStylesheetLocation("/WEB-INF/products.xsl");
+		assertInvalidStylesheetLocation("/META-INF/products.xsl");
+		assertInvalidStylesheetLocation("/web-inf/products.xsl");
+		assertInvalidStylesheetLocation("/%57EB-INF/products.xsl");
+	}
+
+	private void assertInvalidStylesheetLocation(String location) {
+		try {
+			getXsltView(location);
+			fail("Expected ApplicationContextException for stylesheet location '" + location + "'");
+		}
+		catch (ApplicationContextException ex) {
+			assertTrue("Unexpected message for '" + location + "': " + ex.getMessage(),
+					ex.getMessage().startsWith("Invalid XSLT stylesheet location"));
+		}
 	}
 
 	private org.w3c.dom.Document getDomDocument() throws ParserConfigurationException, SAXException, IOException {
