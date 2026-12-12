@@ -16,8 +16,10 @@
 
 package org.springframework.messaging.simp.stomp;
 
+import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 
@@ -202,6 +204,38 @@ public class BufferingStompDecoderTests {
 		BufferingStompDecoder stompDecoder = new BufferingStompDecoder(STOMP_DECODER, 128);
 		String payload = "SEND\na:alpha\\\n\nMessage body\0";
 		stompDecoder.decode(toByteBuffer(payload));
+	}
+
+	@Test
+	public void emptyChunksAreIgnored() throws Exception {
+		BufferingStompDecoder stompDecoder = new BufferingStompDecoder(STOMP_DECODER, 128);
+		String chunk = "SEND\ncontent-length:40\n\naaaaa";
+
+		assertEquals(0, stompDecoder.decode(toByteBuffer(chunk)).size());
+		for (int i = 0; i < 100; i++) {
+			assertEquals(0, stompDecoder.decode(toByteBuffer("")).size());
+		}
+
+		Field chunksField = BufferingStompDecoder.class.getDeclaredField("chunks");
+		chunksField.setAccessible(true);
+		assertEquals(1, ((Collection<?>) chunksField.get(stompDecoder)).size());
+		assertEquals(chunk.getBytes(StandardCharsets.UTF_8).length, stompDecoder.getBufferSize());
+		assertEquals(40, (int) stompDecoder.getExpectedContentLength());
+	}
+
+	@Test(timeout = 10000)
+	public void manySmallChunksWhileAwaitingContentLength() {
+		int chunkCount = 100000;
+		BufferingStompDecoder stompDecoder = new BufferingStompDecoder(STOMP_DECODER, 2 * chunkCount);
+		String header = "SEND\ncontent-length:" + (2 * chunkCount) + "\n\n";
+
+		assertEquals(0, stompDecoder.decode(toByteBuffer(header)).size());
+		for (int i = 0; i < chunkCount; i++) {
+			assertEquals(0, stompDecoder.decode(toByteBuffer("a")).size());
+		}
+
+		assertEquals(header.getBytes(StandardCharsets.UTF_8).length + chunkCount, stompDecoder.getBufferSize());
+		assertEquals(2 * chunkCount, (int) stompDecoder.getExpectedContentLength());
 	}
 
 	private ByteBuffer toByteBuffer(String chunk) {
